@@ -12,24 +12,15 @@ BarWidget {
   property bool playerRunning: false
   property bool playerPaused: false
   property int playerVolume: 70
-  property string stationName: "SUB/WAVE"
-  property string stationUrl: ""
-  property string trackTitle: ""
-  property string trackArtist: ""
-  property bool stationOnline: true
+  property var pulse: ({ online: false })
+  readonly property bool onAir: pulse.online === true
   readonly property string playerPath: Qt.resolvedUrl("subwave-player").toString().replace(/^file:\/\//, "")
-  readonly property string fetchPath: Qt.resolvedUrl("subwave-fetch").toString().replace(/^file:\/\//, "")
+  readonly property string hostPath: Qt.resolvedUrl("subwave-host").toString().replace(/^file:\/\//, "")
   readonly property string statusPath: Quickshell.env("XDG_RUNTIME_DIR") + "/omarchy-subwave/status.json"
-  readonly property string label: trackTitle
-    ? trackTitle + (trackArtist ? " · " + trackArtist : "")
-    : stationName
   readonly property bool tooltipHovered: interactionArea.containsMouse
-  readonly property string tooltipText: StationModel.barTooltip({
+  readonly property string tooltipText: StationModel.barTooltip(pulse, {
     running: playerRunning,
     paused: playerPaused,
-    stationName: stationName,
-    trackTitle: trackTitle,
-    trackArtist: trackArtist,
     volume: playerVolume
   })
 
@@ -42,28 +33,15 @@ BarWidget {
       playerRunning = state.running === true
       playerPaused = state.paused === true
       playerVolume = Math.max(0, Math.min(100, Math.round(Number(state.volume || 70))))
-      stationName = StationModel.singleLine(state.station && state.station.name || "SUB/WAVE", 160)
-      stationUrl = StationModel.normalizeOrigin(state.station && state.station.url || "")
-      if (!playerRunning) {
-        trackTitle = ""
-        trackArtist = ""
-      }
-      nowTimer.running = playerRunning && stationUrl !== ""
-      if (nowTimer.running) refreshNowPlaying()
     } catch (error) {}
   }
 
-  function applyNowPlaying(raw) {
+  function applyPulse(raw) {
     try {
-      if (typeof raw !== "string" || raw.length > 65536) return
+      if (typeof raw !== "string" || raw.length > 65536) throw new Error("oversized")
       var state = JSON.parse(raw || "{}")
-      stationOnline = state.online !== false
-      if (state.station) stationName = StationModel.singleLine(state.station, 160)
-      if (!state.error) {
-        trackTitle = StationModel.singleLine(state.title, 512)
-        trackArtist = StationModel.singleLine(state.artist, 512)
-      }
-    } catch (error) { stationOnline = false }
+      pulse = state && typeof state === "object" ? state : ({ online: false })
+    } catch (error) { pulse = ({ online: false }) }
   }
 
   function runAction(action, value) {
@@ -74,20 +52,22 @@ BarWidget {
     actionProcess.running = true
   }
 
+  // Middle click: pause what is playing, or tune into the local station.
+  function toggleListening() {
+    if (playerRunning) runAction("toggle")
+    else if (onAir && !originProcess.running) originProcess.running = true
+  }
+
   function changeVolume(delta) {
     runAction("volume", Math.max(0, Math.min(100, playerVolume + (delta > 0 ? 5 : -5))))
   }
 
   function toggleOverlay() {
-    var configured = StationModel.normalizeOrigin(setting("stationUrl", ""))
-    var payload = JSON.stringify({ stationUrl: configured })
-    Quickshell.execDetached(["omarchy-shell", "shell", "toggle", "getsubwave.radio", payload])
+    Quickshell.execDetached(StationModel.toggleCommand())
   }
 
-  function refreshNowPlaying() {
-    if (nowProcess.running || !stationUrl) return
-    nowProcess.command = [fetchPath, "now-playing", stationUrl]
-    nowProcess.running = true
+  function refreshPulse() {
+    if (!pulseProcess.running) pulseProcess.running = true
   }
 
   implicitWidth: Style.space(32)
@@ -118,18 +98,28 @@ BarWidget {
   }
 
   Process {
-    id: nowProcess
-    command: []
-    stdout: StdioCollector { id: nowOutput; waitForEnd: true }
-    onExited: root.applyNowPlaying(nowOutput.text)
+    id: originProcess
+    command: [root.hostPath, "origin"]
+    stdout: StdioCollector { id: originOutput; waitForEnd: true }
+    onExited: {
+      var origin = StationModel.localOrigin(originOutput.text)
+      if (origin) root.runAction("play", origin)
+    }
+  }
+
+  Process {
+    id: pulseProcess
+    command: [root.hostPath, "pulse"]
+    running: true
+    stdout: StdioCollector { id: pulseOutput; waitForEnd: true }
+    onExited: root.applyPulse(pulseOutput.text)
   }
 
   Timer {
-    id: nowTimer
-    interval: 5000
+    interval: 10000
     repeat: true
-    running: false
-    onTriggered: root.refreshNowPlaying()
+    running: true
+    onTriggered: root.refreshPulse()
   }
 
   SubwaveMark {
@@ -137,9 +127,7 @@ BarWidget {
     anchors.centerIn: parent
     width: Math.min(Style.space(20), root.barSize - Style.space(6))
     height: width
-    opacity: root.playerRunning
-      ? (!root.playerPaused && root.stationOnline ? 1 : 0.55)
-      : 0.82
+    opacity: root.onAir ? (root.playerRunning && root.playerPaused ? 0.7 : 1) : 0.4
 
     Behavior on opacity { NumberAnimation { duration: 120 } }
   }
@@ -151,7 +139,7 @@ BarWidget {
     acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
     cursorShape: Qt.PointingHandCursor
     onClicked: function(mouse) {
-      if (mouse.button === Qt.MiddleButton) root.runAction("toggle")
+      if (mouse.button === Qt.MiddleButton) root.toggleListening()
       else if (mouse.button === Qt.RightButton) root.runAction("stop")
       else root.toggleOverlay()
     }

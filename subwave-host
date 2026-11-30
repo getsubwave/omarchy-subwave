@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+# Bridge between the Omarchy shell and the `subwave` operator CLI on this
+# machine. It reads the station's state, and hands every action that changes
+# something to the CLI in a terminal the operator can see. It never talks to
+# docker itself.
+set -euo pipefail
+umask 077
+
+data_root=${XDG_DATA_HOME:-$HOME/.local/share}
+data_dir="$data_root/omarchy-subwave"
+host_file="$data_dir/host.json"
+default_web=http://localhost:7700
+installer_url=https://cli.getsubwave.com
+max_status_bytes=262144
+max_now_bytes=262144
+install -d -m 700 "$data_dir"
+
+# The shell does not always inherit a login PATH, so the two places the
+# installer writes to are checked by hand.
+find_cli() {
+  local candidate
+  if [[ -n ${SUBWAVE_CLI:-} ]]; then
+    [[ -x $SUBWAVE_CLI ]] && printf '%s\n' "$SUBWAVE_CLI" && return 0
+    return 1
+  fi
+  if candidate=$(command -v subwave 2>/dev/null); then
+    printf '%s\n' "$candidate"
+    return 0
+  fi
+  for candidate in "$HOME/.local/bin/subwave" /usr/local/bin/subwave /usr/bin/subwave; do
+    [[ -x $candidate ]] && printf '%s\n' "$candidate" && return 0
+  done
+  return 1
+}
+
+write_host() {
+  local temporary
+  temporary=$(mktemp "$data_dir/.host.XXXXXX")
+  printf '%s\n' "$1" >"$temporary"
+  chmod 600 "$temporary"
+  mv -f "$temporary" "$host_file"
+}
+
+valid_host() {
+  [[ -s $host_file ]] && (( $(stat -c '%s' -- "$host_file") <= max_status_bytes )) \
+    && jq -e 'type == "object"' "$host_file" >/dev/null 2>&1
+}
+
+# Only a loopback origin is ever opened, played or probed: the status comes
+# from a local program, but it is still data, not a command.
+web_origin() {
+  local web=""
+  if valid_host; then web=$(jq -r '.web // ""' "$host_file"); fi
+  if [[ $web =~ ^http://(localhost|127\.0\.0\.1)(:[0-9]{1,5})?$ ]]; then
+    printf '%s\n' "$web"
+  else
+    printf '%s\n' "$default_web"
+  fi
+}
+
+normalize_status() {
+  jq -c '
+    def line($n): tostring | gsub("[\u0000-\u001f\u007f]"; " ") | gsub("[ \t]+"; " ") | ltrimstr(" ") | rtrimstr(" ") | .[0:$n];
+    def text($n): if type == "string" then line($n) else "" end;
+    def loopback: if type == "string" and test("^http://(localhost|127\\.0\\.0\\.1)(:[0-9]{1,5})?$") then . else "" end;
+    def public: if type == "string" and test("^https://[A-Za-z0-9.-]{1,253}$") then . else "" end;
+    def count: if type == "number" and . >= 0 then floor else null end;
+    if type != "object" or .schemaVersion != 1 then error("not a status object") else . end
+    | (.services // {} | if type == "object" then . else {} end) as $services
+    | (.onAir // {} | if type == "object" then . else {} end) as $air
+    | (.tunnel // {} | if type == "object" then . else {} end) as $tunnel
+    | {
+        cli: true,
+        outdated: false,
+        installed: (.installed == true),
+        docker: (if .docker == "unavailable" or .docker == "permission-denied" then .docker else "ok" end),
+        env: (.env | text(16)),
+        running: (.running == true),
+        servicesUp: ([$services[] | select(. == "running")] | length),
+        servicesTotal: ($services | length),
+        web: (.urls.web | loopback),
+        onAir: {
+          reachable: ($air.reachable == true),
+          needsSetup: ($air.needsSetup == true),
+          streamOnline: ($air.streamOnline == true),
+          listeners: ($air.listeners | count),
+          title: ($air.title | text(512)),
+          artist: ($air.artist | text(512)),
+          dj: ($air.dj | text(100)),
+          show: ($air.show | text(160))
+        },
+        tunnel: {
+          mode: (if $tunnel.mode == "quick" or $tunnel.mode == "named" then $tunnel.mode else "" end),
+          running: ($tunnel.running == true),
+          url: ($tunnel.url | public),
+          saved: ($tunnel.saved == true)
+        }
+      }
+  '
+}
+
+status() {
+  local cli raw json
+  if ! cli=$(find_cli); then
+    json=$(jq -cn '{cli:false}')
+    write_host "$json"
+    printf '%s\n' "$json"
+    return 0
+  fi
+  raw=$(timeout 20 "$cli" status --json 2>/dev/null | head -c "$((max_status_bytes + 1))") || raw=""
+  # A CLI from before `status --json` prints its human report here instead.
+  if (( ${#raw} > max_status_bytes )) || ! json=$(normalize_status <<<"$raw" 2>/dev/null); then
+    json=$(jq -cn '{cli:true,outdated:true}')
+  fi
+  write_host "$json"
+  printf '%s\n' "$json"
+}
+
+cached() {
+  if valid_host; then cat "$host_file"; else printf '{}\n'; fi
+}
+
+off_air() {
+  jq -cn '{online:false,station:"",dj:"",show:"",title:"",artist:"",listeners:null}'
+}
+
+# What the bar polls: one request to the local station, nothing else. A stopped
+# station refuses the connection at once, so this stays cheap either way.
+pulse() {
+  local origin response
+  origin=$(web_origin)
+  response=$(mktemp "$data_dir/.now.XXXXXX")
+  trap 'rm -f "$response"' RETURN
+  if ! curl --fail --silent --proto '=http' --max-redirs 0 \
+      --connect-timeout 1 --max-time 3 --max-filesize "$max_now_bytes" \
+      --output "$response" "$origin/api/now-playing" \
+      || (( $(stat -c '%s' -- "$response") > max_now_bytes )); then
+    off_air
+    return 0
+  fi
+  jq -ce '
+    def line($n): tostring | gsub("[\u0000-\u001f\u007f]"; " ") | gsub("[ \t]+"; " ") | ltrimstr(" ") | rtrimstr(" ") | .[0:$n];
+    if type != "object" then error("invalid now-playing") else . end
+    | (.nowPlaying // {}) as $np
+    | {
+        online: (.streamOnline != false),
+        station: ((.dj.station // "") | line(160)),
+        dj: ((.dj.name // "") | line(100)),
+        show: ((.activeShow.name // "") | line(160)),
+        title: (($np.title // "") | line(512)),
+        artist: (($np.artist // "") | line(512)),
+        listeners: ((if (.listeners | type) == "number" then .listeners elif (.listeners.current | type) == "number" then .listeners.current else null end) as $n | if $n != null and $n >= 0 then ($n | floor) else null end)
+      }
+  ' "$response" 2>/dev/null || off_air
+}
+
+# Runs one command in a new terminal window and returns at once. The window
+# stays until a key is pressed, so the operator can read how it went.
+in_terminal() {
+  local script=$1 wrapped
+  wrapped="$script"$'\nprintf \'\\n\'\nread -n 1 -r -s -p \'Press any key to close this window.\' || true'
+  if command -v xdg-terminal-exec >/dev/null 2>&1; then
+    setsid -f xdg-terminal-exec bash -c "$wrapped" >/dev/null 2>&1 </dev/null
+  elif [[ -n ${TERMINAL:-} ]] && command -v "$TERMINAL" >/dev/null 2>&1; then
+    setsid -f "$TERMINAL" -e bash -c "$wrapped" >/dev/null 2>&1 </dev/null
+  else
+    echo "No terminal launcher found (xdg-terminal-exec or \$TERMINAL)" >&2
+    return 3
+  fi
+}
+
+cli_action() {
+  local cli quoted
+  if ! cli=$(find_cli); then
+    echo "The subwave CLI is not installed" >&2
+    return 4
+  fi
+  printf -v quoted '%q ' "$cli" "$@"
+  in_terminal "$quoted"
+}
+
+open_page() {
+  local path origin
+  case ${1:-} in
+    admin) path=/admin ;;
+    listen) path=/listen ;;
+    web) path=/ ;;
+    *) echo "Usage: subwave-host open admin|listen|web" >&2; return 2 ;;
+  esac
+  origin=$(web_origin)
+  if command -v omarchy >/dev/null 2>&1; then
+    setsid -f omarchy launch browser "$origin$path" >/dev/null 2>&1 </dev/null
+  else
+    setsid -f xdg-open "$origin$path" >/dev/null 2>&1 </dev/null
+  fi
+}
+
+copy_text() {
+  local value=${1:-}
+  if [[ ! $value =~ ^https://[A-Za-z0-9.-]{1,253}$ ]]; then
+    echo "Only a public https address can be copied" >&2
+    return 2
+  fi
+  printf '%s' "$value" | wl-copy
+}
+
+case ${1:-} in
+  status) status ;;
+  cached) cached ;;
+  pulse) pulse ;;
+  origin) web_origin ;;
+  install) in_terminal "curl -fsSL $installer_url | sh" ;;
+  update) cli_action self-update ;;
+  init) cli_action init ;;
+  setup) cli_action setup ;;
+  start) cli_action start ;;
+  stop) cli_action stop ;;
+  tunnel) cli_action tunnel ;;
+  doctor) cli_action doctor ;;
+  open) open_page "${2:-}" ;;
+  copy) copy_text "${2:-}" ;;
+  *)
+    echo "Usage: subwave-host status|cached|pulse|origin|install|update|init|setup|start|stop|tunnel|doctor|open <page>|copy <url>" >&2
+    exit 2
+    ;;
+esac
