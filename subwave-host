@@ -160,7 +160,11 @@ in_terminal() {
   local script=$1 wrapped
   wrapped="$script"$'\nprintf \'\\n\'\nread -n 1 -r -s -p \'Press any key to close this window.\' || true'
   if command -v xdg-terminal-exec >/dev/null 2>&1; then
-    setsid -f xdg-terminal-exec bash -c "$wrapped" >/dev/null 2>&1 </dev/null
+    # The same launch as Omarchy's own menus: uwsm-app gives the window its own
+    # session scope, and the org.omarchy.terminal app id makes it float.
+    local -a launch=(xdg-terminal-exec --app-id=org.omarchy.terminal --title=SUB/WAVE -e bash -c "$wrapped")
+    if command -v uwsm-app >/dev/null 2>&1; then launch=(uwsm-app -- "${launch[@]}"); fi
+    setsid -f "${launch[@]}" >/dev/null 2>&1 </dev/null
   elif [[ -n ${TERMINAL:-} ]] && command -v "$TERMINAL" >/dev/null 2>&1; then
     setsid -f "$TERMINAL" -e bash -c "$wrapped" >/dev/null 2>&1 </dev/null
   else

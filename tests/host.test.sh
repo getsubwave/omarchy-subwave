@@ -22,6 +22,12 @@ cat >"$tmp/bin/xdg-terminal-exec" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$@" >"${FAKE_TERMINAL_ARGS:?}"
 SH
+cat >"$tmp/bin/uwsm-app" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >"${FAKE_UWSM_ARGS:?}"
+[[ $1 == -- ]] && shift
+exec "$@"
+SH
 cat >"$tmp/bin/curl" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -46,6 +52,7 @@ export PATH="$tmp/bin:$PATH"
 export SUBWAVE_CLI="$tmp/bin/subwave"
 export FAKE_CLI_ARGS="$tmp/cli.args"
 export FAKE_TERMINAL_ARGS="$tmp/terminal.args"
+export FAKE_UWSM_ARGS="$tmp/uwsm.args"
 export FAKE_CURL_ARGS="$tmp/curl.args"
 export FAKE_OMARCHY_ARGS="$tmp/omarchy.args"
 export FAKE_CLIPBOARD="$tmp/clipboard"
@@ -114,14 +121,15 @@ for action in start stop tunnel setup; do
   rm -f "$FAKE_TERMINAL_ARGS"
   "$root/subwave-host" "$action"
   wait_for "$FAKE_TERMINAL_ARGS"
-  sed -n 1,2p "$FAKE_TERMINAL_ARGS" | paste -sd' ' | grep -Fx 'bash -c' >/dev/null
-  sed -n 3p "$FAKE_TERMINAL_ARGS" | grep -F "$tmp/bin/subwave $action" >/dev/null
+  sed -n 1,5p "$FAKE_TERMINAL_ARGS" | paste -sd' ' \
+    | grep -Fx -- '--app-id=org.omarchy.terminal --title=SUB/WAVE -e bash -c' >/dev/null
+  sed -n 6p "$FAKE_TERMINAL_ARGS" | grep -F "$tmp/bin/subwave $action" >/dev/null
+  sed -n 1,2p "$FAKE_UWSM_ARGS" | paste -sd' ' | grep -Fx -- '-- xdg-terminal-exec' >/dev/null
 done
 rm -f "$FAKE_TERMINAL_ARGS"
 "$root/subwave-host" install
 wait_for "$FAKE_TERMINAL_ARGS"
-sed -n 3p "$FAKE_TERMINAL_ARGS" | grep -Fx 'curl -fsSL https://cli.getsubwave.com | sh' >/dev/null
-
+sed -n 6p "$FAKE_TERMINAL_ARGS" | grep -Fx 'curl -fsSL https://cli.getsubwave.com | sh' >/dev/null
 "$root/subwave-host" copy https://radio.example.com
 test "$(cat "$FAKE_CLIPBOARD")" = https://radio.example.com
 if "$root/subwave-host" copy 'https://radio.example.com/$(id)' 2>/dev/null; then
