@@ -130,8 +130,10 @@ subwave doctor
 ```
 
 `{"cli":false}` from `subwave-host status` means the shell cannot find the
-`subwave` binary. The helper looks on `PATH`, then in `~/.local/bin`,
-`/usr/local/bin` and `/usr/bin`.
+`subwave` binary. The helper uses `SUBWAVE_CLI` when it is set, and otherwise
+looks in `/usr/local/bin` (where the installer puts it), then on `PATH`, then in
+`~/.local/bin` and `/usr/bin`. A `subwave` that resolves to the SUB/WAVE desktop
+player (`subwave-desktop`) is skipped, since running it opens the player window.
 
 MPV diagnostics are written to `$XDG_RUNTIME_DIR/omarchy-subwave/mpv.log`. If
 the bar does not pick up a plugin change, run:

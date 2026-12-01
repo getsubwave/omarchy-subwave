@@ -15,20 +15,38 @@ max_status_bytes=262144
 max_now_bytes=262144
 install -d -m 700 "$data_dir"
 
-# The shell does not always inherit a login PATH, so the two places the
-# installer writes to are checked by hand.
+# The SUB/WAVE desktop player is a GUI app, and its Linux install can put a
+# `subwave` link to it on PATH (~/.local/bin/subwave ->
+# ~/.local/opt/subwave-player/bin/subwave-desktop). Running that with
+# `status --json` opens a player window, so anything that resolves to it is
+# never taken for the CLI.
+desktop_player() {
+  local real
+  real=$(readlink -f -- "$1" 2>/dev/null) || return 0
+  case ${real##*/} in subwave-desktop*) return 0 ;; esac
+  case $real in */subwave-player/* | */subwave-desktop/*) return 0 ;; esac
+  return 1
+}
+
+usable_cli() {
+  [[ -f $1 && -x $1 ]] && ! desktop_player "$1"
+}
+
+# install.sh writes /usr/local/bin/subwave unless given --dir, and suggests
+# ~/.local/bin when that is not writable. The shell does not always inherit a
+# login PATH, so those are checked by hand around whatever PATH has.
 find_cli() {
   local candidate
+  local -a candidates=()
   if [[ -n ${SUBWAVE_CLI:-} ]]; then
-    [[ -x $SUBWAVE_CLI ]] && printf '%s\n' "$SUBWAVE_CLI" && return 0
+    usable_cli "$SUBWAVE_CLI" && printf '%s\n' "$SUBWAVE_CLI" && return 0
     return 1
   fi
-  if candidate=$(command -v subwave 2>/dev/null); then
-    printf '%s\n' "$candidate"
-    return 0
-  fi
-  for candidate in "$HOME/.local/bin/subwave" /usr/local/bin/subwave /usr/bin/subwave; do
-    [[ -x $candidate ]] && printf '%s\n' "$candidate" && return 0
+  candidates+=(/usr/local/bin/subwave)
+  mapfile -t -O "${#candidates[@]}" candidates < <(type -aP subwave 2>/dev/null)
+  candidates+=("$HOME/.local/bin/subwave" /usr/bin/subwave)
+  for candidate in "${candidates[@]}"; do
+    usable_cli "$candidate" && printf '%s\n' "$candidate" && return 0
   done
   return 1
 }

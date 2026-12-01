@@ -13,6 +13,35 @@ host_file="$XDG_DATA_HOME/omarchy-subwave/host.json"
 SUBWAVE_CLI="$tmp/bin/missing" "$root/subwave-host" status >"$tmp/out.json"
 jq -e '. == {cli:false}' "$tmp/out.json" >/dev/null
 
+# The desktop player's `subwave` link is never run as the CLI, wherever it sits:
+# ~/.local/bin, PATH, or SUBWAVE_CLI.
+mkdir -p "$tmp/opt/subwave-player/bin" "$tmp/desktop-bin" "$tmp/cli-bin" "$HOME/.local/bin"
+cat >"$tmp/opt/subwave-player/bin/subwave-desktop" <<'SH'
+#!/usr/bin/env bash
+touch "${FAKE_DESKTOP_RAN:?}"
+SH
+cat >"$tmp/cli-bin/subwave" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' '{"schemaVersion":1,"installed":false}'
+SH
+chmod +x "$tmp/opt/subwave-player/bin/subwave-desktop" "$tmp/cli-bin/subwave"
+ln -s "$tmp/opt/subwave-player/bin/subwave-desktop" "$HOME/.local/bin/subwave"
+ln -s "$tmp/opt/subwave-player/bin/subwave-desktop" "$tmp/desktop-bin/subwave"
+export FAKE_DESKTOP_RAN="$tmp/desktop.ran"
+SUBWAVE_CLI="$HOME/.local/bin/subwave" "$root/subwave-host" status | jq -e '. == {cli:false}' >/dev/null
+if [[ ! -x /usr/local/bin/subwave && ! -x /usr/bin/subwave ]]; then
+  PATH="$tmp/desktop-bin:$PATH" "$root/subwave-host" status | jq -e '. == {cli:false}' >/dev/null
+  if PATH="$tmp/desktop-bin:$PATH" "$root/subwave-host" start 2>/dev/null; then
+    echo "start ran the desktop player" >&2
+    exit 1
+  fi
+  # A real CLI later on PATH is found past the desktop link.
+  PATH="$tmp/desktop-bin:$tmp/cli-bin:$PATH" "$root/subwave-host" status \
+    | jq -e '.cli and (.outdated | not) and .installed == false' >/dev/null
+fi
+test ! -e "$FAKE_DESKTOP_RAN"
+rm -rf "$HOME/.local/bin"
+
 cat >"$tmp/bin/subwave" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"${FAKE_CLI_ARGS:?}"
