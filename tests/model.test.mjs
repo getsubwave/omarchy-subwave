@@ -43,6 +43,19 @@ view = model.hostView({ cli: true, installed: false })
 assert.equal(view.state, "no-station")
 assert.equal(view.action, "init")
 
+// installed:false wins over anything else the status claims, and a missing
+// installed field is not an install.
+const stale = { cli: true, outdated: false, installed: false, running: true, env: "prod",
+  onAir: { reachable: true, streamOnline: true }, tunnel: { mode: "quick", running: true, url: "https://x.trycloudflare.com" } }
+view = model.hostView(stale)
+assert.equal(view.state, "no-station")
+assert.equal(view.canStop, false)
+assert.equal(view.canListen, false)
+assert.equal(model.visibilityView(stale).available, false)
+assert.equal(model.hostView({ cli: true, outdated: false }).state, "no-station")
+assert.equal(model.hostView({ cli: true, outdated: false, installed: null, onAir: null, tunnel: null }).state, "no-station")
+assert.equal(model.visibilityView({ cli: true, installed: false, tunnel: null }).available, false)
+
 view = model.hostView({ cli: true, installed: true, running: false, docker: "unavailable" })
 assert.equal(view.state, "docker")
 assert.equal(view.action, "")

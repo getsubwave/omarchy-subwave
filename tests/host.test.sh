@@ -115,6 +115,21 @@ JSON
 "$root/subwave-host" status >"$tmp/out.json"
 jq -e '.web == "" and .tunnel.url == "" and .servicesTotal == 0 and (.onAir.reachable | not)' "$tmp/out.json" >/dev/null
 test "$("$root/subwave-host" origin)" = http://localhost:7700
+printf '%s' '{"schemaVersion":1,"installed":true,"running":true,"urls":"nope"}' >"$FAKE_STATUS"
+"$root/subwave-host" status | jq -e '(.outdated | not) and .installed and .web == ""' >/dev/null
+
+# No install (or an uninstalled one whose .env is gone): the CLI answers with
+# installed:false and nulls, or may leave fields out. Neither reads as outdated.
+for payload in \
+  '{"schemaVersion":1,"installed":false,"home":null,"env":null,"docker":"ok","running":false,"services":{},"urls":null,"onAir":null,"tunnel":null}' \
+  '{"schemaVersion":1,"installed":false}' \
+  '{"schemaVersion":1}'; do
+  printf '%s' "$payload" >"$FAKE_STATUS"
+  "$root/subwave-host" status | jq -e '
+    .cli and (.outdated | not) and .installed == false and .running == false
+    and .web == "" and .servicesTotal == 0 and .tunnel.running == false
+  ' >/dev/null
+done
 
 # Actions that change the station run the CLI in a terminal.
 for action in start stop tunnel setup; do

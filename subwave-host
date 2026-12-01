@@ -69,6 +69,7 @@ normalize_status() {
     | (.services // {} | if type == "object" then . else {} end) as $services
     | (.onAir // {} | if type == "object" then . else {} end) as $air
     | (.tunnel // {} | if type == "object" then . else {} end) as $tunnel
+    | (.urls // {} | if type == "object" then . else {} end) as $urls
     | {
         cli: true,
         outdated: false,
@@ -78,7 +79,7 @@ normalize_status() {
         running: (.running == true),
         servicesUp: ([$services[] | select(. == "running")] | length),
         servicesTotal: ($services | length),
-        web: (.urls.web | loopback),
+        web: ($urls.web | loopback),
         onAir: {
           reachable: ($air.reachable == true),
           needsSetup: ($air.needsSetup == true),
