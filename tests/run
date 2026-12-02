@@ -9,7 +9,7 @@ bash "$root/tests/player.test.sh"
 if [[ -x /usr/lib/qt6/bin/qmltestrunner ]]; then
   QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
     /usr/lib/qt6/bin/qmltestrunner \
-    -input "$root/tests/tst_subwavemark.qml" \
+    -input "$root/tests" \
     -import "$root" \
     -o -,txt
 fi

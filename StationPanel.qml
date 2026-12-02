@@ -36,7 +36,7 @@ Item {
     copiedUrl = ""
     // The last known state paints at once; the real one replaces it a moment later.
     if (!cachedProcess.running) cachedProcess.running = true
-    Qt.callLater(function() { keys.forceActiveFocus() })
+    Qt.callLater(function() { keys.reset() })
   }
 
   function close() {
@@ -181,12 +181,27 @@ Item {
   }
 
   component PanelButton: Button {
+    id: panelButton
     focusable: true
     bordered: true
     foreground: root.foreground
     accent: root.accent
     fontFamily: Style.font.menuFamily
     fontSize: Style.font.caption
+
+    // The kit's focus state is a fill and border close to hover, faint next
+    // to these bordered buttons and lost on a lit one (LISTEN). Tab focus
+    // gets an outline of its own, outside the button so nothing moves.
+    Rectangle {
+      readonly property real gap: Math.max(2, Style.space(2))
+      visible: panelButton.activeFocus
+      anchors.fill: parent
+      anchors.margins: -gap
+      radius: panelButton.radius > 0 ? panelButton.radius + gap : 0
+      color: "transparent"
+      border.width: Math.max(2, Style.space(2))
+      border.color: panelButton.accent
+    }
   }
 
   PanelWindow {
@@ -211,204 +226,202 @@ Item {
       color: root.background
       borderSpec: Border.surfaceSpec("menu", "border", root.border, Math.max(1, Style.space(2)))
 
-      MouseArea { anchors.fill: parent; onClicked: keys.forceActiveFocus() }
+      MouseArea { anchors.fill: parent; onClicked: keys.reset() }
 
-      Item {
+      KeyScope {
         id: keys
-        focus: true
-        Keys.onPressed: function(event) {
-          if (event.key === Qt.Key_Escape) { root.dismiss(); event.accepted = true }
-          else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { root.primaryAction(); event.accepted = true }
-        }
-      }
+        anchors.fill: parent
+        onCloseRequested: root.dismiss()
+        onPrimaryRequested: root.primaryAction()
 
-      Column {
-        id: content
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.margins: Style.spacing.panelPadding
-        spacing: Style.spacing.md
+        Column {
+          id: content
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.top: parent.top
+          anchors.margins: Style.spacing.panelPadding
+          spacing: Style.spacing.md
 
-        Item {
-          width: parent.width
-          implicitHeight: Math.max(titleText.implicitHeight, stateBadge.implicitHeight)
-
-          Text {
-            id: titleText
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            text: "SUB/WAVE"
-            color: root.foreground
-            font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.title
-            font.bold: true
-          }
-
-          Badge {
-            id: stateBadge
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            label: root.host.badge
-            lit: root.host.live
-          }
-        }
-
-        BorderSurface {
-          width: parent.width
-          implicitHeight: stationBlock.implicitHeight + Style.spacing.md * 2
-          color: root.faint
-          radius: Style.cornerRadius
-          borderSpec: Border.flat(root.hairline, 1)
-
-          Column {
-            id: stationBlock
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.leftMargin: Style.spacing.md
-            anchors.rightMargin: Style.spacing.md
-            spacing: Style.spacing.sm
+          Item {
+            width: parent.width
+            implicitHeight: Math.max(titleText.implicitHeight, stateBadge.implicitHeight)
 
             Text {
-              width: parent.width
-              text: root.host.headline
+              id: titleText
+              anchors.left: parent.left
+              anchors.verticalCenter: parent.verticalCenter
+              text: "SUB/WAVE"
               color: root.foreground
               font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.body
+              font.pixelSize: Style.font.title
               font.bold: true
-              wrapMode: Text.Wrap
-              maximumLineCount: 2
-              elide: Text.ElideRight
             }
-
-            Text {
-              visible: text !== ""
-              width: parent.width
-              text: root.host.detail
-              color: root.foreground
-              opacity: 0.62
-              font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.caption
-              wrapMode: Text.Wrap
-            }
-
-            Flow {
-              width: parent.width
-              spacing: Style.spacing.sm
-
-              PanelButton {
-                visible: root.host.actionLabel !== ""
-                text: root.host.actionLabel
-                active: true
-                enabled: !hostProcess.running
-                onClicked: root.runHost(root.host.action)
-              }
-
-              PanelButton {
-                visible: root.host.canListen || root.playerRunning
-                text: root.playerRunning ? "STOP LISTENING" : "LISTEN"
-                active: !root.playerRunning
-                enabled: !playerProcess.running
-                onClicked: root.toggleListening()
-              }
-
-              PanelButton {
-                visible: root.host.canOpen && root.host.state === "on-air"
-                text: "ADMIN ↗"
-                tooltipText: "Open the admin console"
-                onClicked: root.runHost("open admin")
-              }
-
-              PanelButton {
-                visible: root.host.canOpen && root.host.state === "on-air"
-                text: "PLAYER ↗"
-                tooltipText: "Open the web player"
-                onClicked: root.runHost("open listen")
-              }
-
-              PanelButton {
-                visible: root.host.canStop
-                text: "STOP STATION"
-                foreground: Color.urgent
-                accent: Color.urgent
-                enabled: !hostProcess.running
-                onClicked: root.runHost("stop")
-              }
-            }
-          }
-        }
-
-        BorderSurface {
-          visible: root.visibility.available
-          width: parent.width
-          implicitHeight: visibilityBlock.implicitHeight + Style.spacing.md * 2
-          color: root.faint
-          radius: Style.cornerRadius
-          borderSpec: Border.flat(root.hairline, 1)
-
-          Column {
-            id: visibilityBlock
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.leftMargin: Style.spacing.md
-            anchors.rightMargin: Style.spacing.md
-            spacing: Style.spacing.sm
 
             Badge {
-              label: root.visibility.badge + (root.visibility.temporary ? " · TEMPORARY" : "")
-              lit: root.visibility.isPublic
+              id: stateBadge
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              label: root.host.badge
+              lit: root.host.live
             }
+          }
 
-            Text {
-              width: parent.width
-              text: root.visibility.headline
-              color: root.foreground
-              font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.body
-              font.bold: true
-              elide: Text.ElideMiddle
-            }
+          BorderSurface {
+            width: parent.width
+            implicitHeight: stationBlock.implicitHeight + Style.spacing.md * 2
+            color: root.faint
+            radius: Style.cornerRadius
+            borderSpec: Border.flat(root.hairline, 1)
 
-            Text {
-              width: parent.width
-              text: root.visibility.detail
-              color: root.foreground
-              opacity: 0.62
-              font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.caption
-              wrapMode: Text.Wrap
-            }
-
-            Flow {
-              width: parent.width
+            Column {
+              id: stationBlock
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              anchors.leftMargin: Style.spacing.md
+              anchors.rightMargin: Style.spacing.md
               spacing: Style.spacing.sm
 
-              PanelButton {
-                text: root.visibility.actionLabel
-                active: !root.visibility.isPublic
-                enabled: !hostProcess.running
-                onClicked: root.runHost("tunnel")
+              Text {
+                width: parent.width
+                text: root.host.headline
+                color: root.foreground
+                font.family: Style.font.menuFamily
+                font.pixelSize: Style.font.body
+                font.bold: true
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
               }
 
-              PanelButton {
-                visible: root.visibility.url !== ""
-                text: root.copiedUrl === root.visibility.url ? "COPIED" : "COPY ADDRESS"
-                onClicked: root.copyUrl()
+              Text {
+                visible: text !== ""
+                width: parent.width
+                text: root.host.detail
+                color: root.foreground
+                opacity: 0.62
+                font.family: Style.font.menuFamily
+                font.pixelSize: Style.font.caption
+                wrapMode: Text.Wrap
+              }
+
+              Flow {
+                width: parent.width
+                spacing: Style.spacing.sm
+
+                PanelButton {
+                  visible: root.host.actionLabel !== ""
+                  text: root.host.actionLabel
+                  active: true
+                  enabled: !hostProcess.running
+                  onClicked: root.runHost(root.host.action)
+                }
+
+                PanelButton {
+                  visible: root.host.canListen || root.playerRunning
+                  text: root.playerRunning ? "STOP LISTENING" : "LISTEN"
+                  active: !root.playerRunning
+                  enabled: !playerProcess.running
+                  onClicked: root.toggleListening()
+                }
+
+                PanelButton {
+                  visible: root.host.canOpen && root.host.state === "on-air"
+                  text: "ADMIN ↗"
+                  tooltipText: "Open the admin console"
+                  onClicked: root.runHost("open admin")
+                }
+
+                PanelButton {
+                  visible: root.host.canOpen && root.host.state === "on-air"
+                  text: "PLAYER ↗"
+                  tooltipText: "Open the web player"
+                  onClicked: root.runHost("open listen")
+                }
+
+                PanelButton {
+                  visible: root.host.canStop
+                  text: "STOP STATION"
+                  foreground: Color.urgent
+                  accent: Color.urgent
+                  enabled: !hostProcess.running
+                  onClicked: root.runHost("stop")
+                }
               }
             }
           }
-        }
 
-        Text {
-          visible: root.errorText !== ""
-          width: parent.width
-          text: root.errorText
-          color: Color.urgent
-          font.family: Style.font.menuFamily
-          font.pixelSize: Style.font.caption
-          wrapMode: Text.Wrap
+          BorderSurface {
+            visible: root.visibility.available
+            width: parent.width
+            implicitHeight: visibilityBlock.implicitHeight + Style.spacing.md * 2
+            color: root.faint
+            radius: Style.cornerRadius
+            borderSpec: Border.flat(root.hairline, 1)
+
+            Column {
+              id: visibilityBlock
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              anchors.leftMargin: Style.spacing.md
+              anchors.rightMargin: Style.spacing.md
+              spacing: Style.spacing.sm
+
+              Badge {
+                label: root.visibility.badge + (root.visibility.temporary ? " · TEMPORARY" : "")
+                lit: root.visibility.isPublic
+              }
+
+              Text {
+                width: parent.width
+                text: root.visibility.headline
+                color: root.foreground
+                font.family: Style.font.menuFamily
+                font.pixelSize: Style.font.body
+                font.bold: true
+                elide: Text.ElideMiddle
+              }
+
+              Text {
+                width: parent.width
+                text: root.visibility.detail
+                color: root.foreground
+                opacity: 0.62
+                font.family: Style.font.menuFamily
+                font.pixelSize: Style.font.caption
+                wrapMode: Text.Wrap
+              }
+
+              Flow {
+                width: parent.width
+                spacing: Style.spacing.sm
+
+                PanelButton {
+                  text: root.visibility.actionLabel
+                  active: !root.visibility.isPublic
+                  enabled: !hostProcess.running
+                  onClicked: root.runHost("tunnel")
+                }
+
+                PanelButton {
+                  visible: root.visibility.url !== ""
+                  text: root.copiedUrl === root.visibility.url ? "COPIED" : "COPY ADDRESS"
+                  onClicked: root.copyUrl()
+                }
+              }
+            }
+          }
+
+          Text {
+            visible: root.errorText !== ""
+            width: parent.width
+            text: root.errorText
+            color: Color.urgent
+            font.family: Style.font.menuFamily
+            font.pixelSize: Style.font.caption
+            wrapMode: Text.Wrap
+          }
         }
       }
     }
