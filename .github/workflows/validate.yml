@@ -21,10 +21,10 @@ jobs:
             and .id == "getsubwave.radio"
             and (.kinds | sort) == (["bar-widget", "overlay"] | sort)
             and .entryPoints.barWidget == "BarWidget.qml"
-            and .entryPoints.overlay == "StationPicker.qml"
+            and .entryPoints.overlay == "StationPanel.qml"
             and .barWidget.defaultSection == "left"
           ' manifest.json
-          test -x subwave-fetch
+          test -x subwave-host
           test -x subwave-player
           test -x tests/run
       - name: Run tests

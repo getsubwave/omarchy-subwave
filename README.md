@@ -1,96 +1,110 @@
 # SUB/WAVE for Omarchy
 
-Listen to your own [SUB/WAVE](https://www.getsubwave.com) station and explore
-the public community directory without leaving the Omarchy shell. The plugin
-adds a theme-aware bar widget, a searchable station picker, and an MPV player
-that works with Omarchy's existing media controls.
+Host your own [SUB/WAVE](https://www.getsubwave.com) radio station on your
+Omarchy machine and run it from the bar. The plugin installs the station, shows
+whether it is on air, plays it, and takes it public when you want listeners.
 
-![SUB/WAVE station picker in Omarchy](preview.png)
+![SUB/WAVE station panel in Omarchy](preview.png)
 
 ## What is SUB/WAVE?
 
-SUB/WAVE is a self-hosted shared internet radio station: every listener hears
-the same live broadcast. An AI DJ selects music from the station's library and
-speaks between tracks, while the operator controls its sound, schedule,
-personas, and listener requests. This Omarchy plugin lets you tune into your own
-station or discover other public SUB/WAVE stations.
+SUB/WAVE is a self-hosted internet radio station. An AI DJ picks music from
+your library and talks between tracks, and everyone tuned in hears the same
+live broadcast. The station runs in Docker, which Omarchy already ships.
+
+Your station is private by default: only this machine and your home network
+can reach it. Going public is one button, and so is going private again.
 
 ## Install
 
 ```bash
+sudo pacman -S --needed curl jq mpv mpv-mpris socat wl-clipboard
 omarchy plugin add https://github.com/getsubwave/omarchy-subwave.git --enable
 ```
 
-## Dependencies
+Then click the SUB/WAVE mark in the bar and choose **INSTALL SUB/WAVE**. A
+terminal opens and runs the official installer
+(`curl -fsSL https://cli.getsubwave.com | sh`), which installs the `subwave`
+CLI, creates the station in `~/subwave` and starts it. When it finishes, open
+the panel again and choose **FINISH SETUP** to connect your music and pick how
+the DJ thinks and speaks. There is a demo library if you only want to try it.
 
-The plugin requires Omarchy Quattro and these Arch packages:
+The plugin needs a `subwave` CLI that has `status --json` and `tunnel`. If
+yours is older, the panel offers **UPDATE CLI**.
 
-```text
-curl jq mpv mpv-mpris socat
-```
+## The panel
 
-They provide the public station fetcher, JSON validation, guarded audio player,
-MPRIS integration, and local MPV control socket. The plugin does not install or
-modify system packages itself.
+Left click the bar mark to open it.
 
-The community directory works immediately. To put your own self-hosted station
-first in the list, open the picker, choose **+ SELF-HOSTED**, and save its bare
-public origin. You can configure the same setting from the terminal:
+| Button | What it does |
+| --- | --- |
+| START STATION / STOP STATION | Runs `subwave start` or `subwave stop` in a terminal. Stopping asks first. |
+| LISTEN / STOP LISTENING | Plays your station through MPV, with media keys and the `omarchy.media` widget |
+| ADMIN ↗ | Opens the admin console: queue, personas, shows, settings |
+| PLAYER ↗ | Opens the web player |
+| GO PUBLIC / MAKE PRIVATE | Runs `subwave tunnel` in a terminal |
+| COPY ADDRESS | Copies the public address while the station is public |
 
-```bash
-omarchy bar set getsubwave.radio stationUrl https://radio.example.com
-```
+Enter runs the main action. Escape closes the panel.
 
-Do not include `/listen`, `/stream.mp3`, credentials, query parameters, or a
-fragment. The plugin derives the API and stream paths from the origin.
+Anything that changes the station runs in a terminal window, so you can see
+what it did. The window stays open until you press a key.
 
-## Controls
-
-### Bar
+### The bar
 
 | Input | Action |
 | --- | --- |
-| Left click | Open or close the station picker |
-| Middle click | Play or pause |
-| Right click | Stop playback |
+| Left click | Open or close the panel |
+| Middle click | Listen to your station, or pause it |
+| Right click | Stop listening |
 | Mouse wheel | Change volume in 5% steps |
 
-### Station picker
+The mark is bright while your station is on air and dim while it is not. Hover
+for the current track and listener count.
 
-| Input | Action |
-| --- | --- |
-| Type | Search names, places, genres, operators, and descriptions |
-| Up / Down | Move through stations |
-| Enter | Play the selected station |
-| ↗ button | Open that station in its web player without interrupting playback |
-| Escape | Clear search, then close |
+## Going public
 
-Selecting the station that is already playing closes the picker. Playback uses
-the station's always-available `/stream.mp3` mount. `mpv-mpris` exposes it to
-the built-in `omarchy.media` widget, media keys, and compatible headset controls.
+**GO PUBLIC** puts the station on the internet through a
+[Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/).
+You do not open a port or change your router. There are two ways:
+
+- **Quick tunnel.** A temporary `trycloudflare.com` address with no account.
+  The address changes every time the tunnel starts. Use it to share the
+  station with a friend for an evening.
+- **Your own domain.** A permanent address, such as
+  `https://radio.example.com`. You create a tunnel in the Cloudflare dashboard
+  and paste its token once. It comes back after a reboot. This is the one to
+  submit to the [station directory](https://www.getsubwave.com/stations).
+
+While the station is public, everything on it is public, including the admin
+console behind your admin password. **MAKE PRIVATE** stops the tunnel.
+
+A station on a laptop goes off air when the laptop sleeps.
+
+## Listening elsewhere
+
+This plugin plays only the station on this machine. To listen to other
+stations, use the [SUB/WAVE desktop player](https://github.com/getsubwave/subwave-desktop/releases/latest)
+or the iOS and Android apps.
 
 ## Data and privacy
 
-The plugin fetches the normalized community directory from
-`https://www.getsubwave.com/stations.json`. It asks each visible station's
-public `/api/now-playing` endpoint for its current track and online state, and
-connects MPV directly to the selected station's `/stream.mp3` mount.
+The plugin talks to two things, both local: the `subwave` CLI
+(`subwave status --json`) and your station's own
+`http://localhost:7700/api/now-playing`. It makes no other network request. The
+installer and the tunnel run only when you press their buttons.
 
-Remote responses are size- and record-limited before entering QML. Only
-credential-free HTTP(S) origins are accepted, remote strings are never
-evaluated as commands, and cache/status writes are atomic.
+Station status is treated as data. Only a loopback address is ever played or
+opened, only a plain `https://host` address is ever copied, and nothing from
+the status is run as a command.
 
-Version 1 supports public stations only. It does not accept or store listener
-passwords. Favorites, requests, and station administration remain in the
-station's web player.
-
-Non-secret persistent data is stored in:
+Volume and the last known station state are stored in:
 
 ```text
 ${XDG_DATA_HOME:-~/.local/share}/omarchy-subwave/
 ```
 
-Player sockets, status, PID identity, and logs live in:
+Player sockets, status, PID identity and logs live in:
 
 ```text
 $XDG_RUNTIME_DIR/omarchy-subwave/
@@ -98,50 +112,48 @@ $XDG_RUNTIME_DIR/omarchy-subwave/
 
 ## Remove
 
-Stop the dedicated player before removing the plugin:
-
 ```bash
 ~/.config/omarchy/plugins/getsubwave.radio/subwave-player stop
 omarchy plugin remove getsubwave.radio
 ```
 
-The last station, volume, and directory cache remain under
-`~/.local/share/omarchy-subwave/`. Remove that directory manually only if you
-also want to delete those preferences.
+Removing the plugin leaves your station running. To remove the station too,
+run `subwave uninstall`; it keeps your settings unless you add `--purge`.
 
 ## Troubleshooting
 
-Check the helper contracts directly:
-
 ```bash
-~/.config/omarchy/plugins/getsubwave.radio/subwave-fetch catalog | jq 'length'
-~/.config/omarchy/plugins/getsubwave.radio/subwave-fetch now-playing https://radio.example.com | jq .
+~/.config/omarchy/plugins/getsubwave.radio/subwave-host status | jq .
+~/.config/omarchy/plugins/getsubwave.radio/subwave-host pulse | jq .
 ~/.config/omarchy/plugins/getsubwave.radio/subwave-player status | jq .
+subwave doctor
 ```
 
-MPV diagnostics are written to
-`$XDG_RUNTIME_DIR/omarchy-subwave/mpv.log`. If the bar does not pick up a saved
-plugin change, run:
+`{"cli":false}` from `subwave-host status` means the shell cannot find the
+`subwave` binary. The helper uses `SUBWAVE_CLI` when it is set, and otherwise
+looks in `/usr/local/bin` (where the installer puts it), then on `PATH`, then in
+`~/.local/bin` and `/usr/bin`. A `subwave` that resolves to the SUB/WAVE desktop
+player (`subwave-desktop`) is skipped, since running it opens the player window.
+
+MPV diagnostics are written to `$XDG_RUNTIME_DIR/omarchy-subwave/mpv.log`. If
+the bar does not pick up a plugin change, run:
 
 ```bash
 omarchy-shell shell rescanPlugins
 ```
-
-Malformed or oversized saved data is not overwritten automatically. Back up
-the affected file under `~/.local/share/omarchy-subwave/` before repairing or
-removing it.
 
 ## Development
 
 ```bash
 ./tests/run
 omarchy plugin validate .
-qmllint -I /usr/share/omarchy/shell BarWidget.qml StationPicker.qml
+qmllint -I /usr/share/omarchy/shell BarWidget.qml StationPanel.qml
 ```
 
-The test suite uses temporary XDG directories and fake network/player
-boundaries; it does not tune a real station. The final QML checks require an
-Omarchy installation because they import the installed shell components.
+The tests use temporary XDG directories and fake `subwave`, terminal, network
+and player boundaries. They never start a station or a tunnel. The QML checks
+need an Omarchy installation, because they import the installed shell
+components.
 
 ## License
 

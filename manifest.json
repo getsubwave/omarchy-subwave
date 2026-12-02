@@ -1,23 +1,34 @@
 {
   "schemaVersion": 1,
   "id": "getsubwave.radio",
-  "name": "SUB/WAVE Radio",
-  "version": "0.1.0",
+  "name": "SUB/WAVE Station",
+  "version": "0.2.0",
   "author": "SUB/WAVE",
   "license": "MIT",
-  "description": "Tune into self-hosted AI DJ radio and discover public SUB/WAVE community stations.",
+  "description": "Host your own AI DJ radio station on this machine: start it, hear it, and take it public from the bar.",
   "homepage": "https://github.com/getsubwave/omarchy-subwave",
   "repository": "https://github.com/getsubwave/omarchy-subwave",
-  "keywords": ["radio", "subwave", "music", "mpris", "ai", "self-hosted"],
-  "kinds": ["overlay", "bar-widget"],
+  "keywords": [
+    "radio",
+    "subwave",
+    "music",
+    "self-hosted",
+    "docker",
+    "ai",
+    "mpris"
+  ],
+  "kinds": [
+    "overlay",
+    "bar-widget"
+  ],
   "keepLoaded": true,
   "entryPoints": {
-    "overlay": "StationPicker.qml",
+    "overlay": "StationPanel.qml",
     "barWidget": "BarWidget.qml"
   },
   "barWidget": {
-    "displayName": "SUB/WAVE Radio",
-    "description": "SUB/WAVE community radio player",
+    "displayName": "SUB/WAVE Station",
+    "description": "Your self-hosted SUB/WAVE station: on-air state, listen, control",
     "category": "Media",
     "allowMultiple": false,
     "defaultSection": "left"

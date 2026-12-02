@@ -3,13 +3,13 @@ set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 node "$root/tests/model.test.mjs"
-bash "$root/tests/fetch.test.sh"
+bash "$root/tests/host.test.sh"
 bash "$root/tests/player.test.sh"
 
 if [[ -x /usr/lib/qt6/bin/qmltestrunner ]]; then
   QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
     /usr/lib/qt6/bin/qmltestrunner \
-    -input "$root/tests/tst_subwavemark.qml" \
+    -input "$root/tests" \
     -import "$root" \
     -o -,txt
 fi
@@ -18,5 +18,5 @@ if command -v omarchy >/dev/null 2>&1; then
   omarchy plugin validate "$root"
 fi
 if command -v qmllint >/dev/null 2>&1; then
-  qmllint -I /usr/share/omarchy/shell "$root/BarWidget.qml" "$root/StationPicker.qml"
+  qmllint -I /usr/share/omarchy/shell -I "$root" "$root"/*.qml "$root"/tests/*.qml
 fi
